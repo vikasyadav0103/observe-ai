@@ -1,0 +1,11 @@
+target
+frontend
+grafana
+prometheus
+tempo
+promtail
+otel
+.env
+.env.example
+*.md
+docker-compose.yml

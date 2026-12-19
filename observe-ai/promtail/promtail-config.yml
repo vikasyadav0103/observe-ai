@@ -1,0 +1,45 @@
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  - job_name: gemini-backend
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: gemini-backend
+          service_name: gemini-token-cost-tracker
+          __path__: /var/log/gemini/*.log
+    pipeline_stages:
+      # Defense-in-depth PII masking BEFORE logs hit Loki
+      - replace:
+          expression: '([a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,})'
+          replace: '[REDACTED_EMAIL]'
+      - replace:
+          expression: '(\b[A-Z]{5}[0-9]{4}[A-Z]\b)'
+          replace: '[REDACTED_PAN]'
+      - replace:
+          expression: '((?:\+?91[\s\-]?)?[6-9][0-9]{9}\b)'
+          replace: '[REDACTED_PHONE]'
+      - replace:
+          expression: '(AIza[0-9A-Za-z_\-]{20,})'
+          replace: '[REDACTED_KEY]'
+      # Parse structured JSON fields (keep trace_id in log body, never as a Loki index label!)
+      - json:
+          expressions:
+            level: level
+            service: service
+            trace_id: trace_id
+            span_id: span_id
+      - labels:
+          level:
+      # Drop noisy actuator health scrape logs
+      - drop:
+          expression: '.*(/actuator/health|/actuator/prometheus).*'

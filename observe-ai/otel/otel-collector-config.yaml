@@ -1,0 +1,139 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+    spike_limit_mib: 128
+
+  # Drop noisy healthcheck spans before Tempo storage
+  filter/health:
+    error_mode: ignore
+    traces:
+      span:
+        - 'attributes["http.route"] == "/actuator/health"'
+        - 'attributes["url.path"] == "/actuator/health"'
+        - 'attributes["http.target"] == "/actuator/health"'
+        - 'name == "http get /actuator/health"'
+
+  # Defense-in-depth PII redaction (emails, Indian/intl phone numbers, PAN IDs, API keys)
+  # before telemetry is exported to Tempo or Loki
+  transform/pii_redaction:
+    error_mode: ignore
+    trace_statements:
+      - context: span
+        statements:
+          - replace_all_patterns(attributes, "value", "[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}", "[REDACTED_EMAIL]")
+          - replace_all_patterns(attributes, "value", "\\b[A-Z]{5}[0-9]{4}[A-Z]\\b", "[REDACTED_PAN]")
+          - replace_all_patterns(attributes, "value", "(?:\\+?91[\\s\\-]?)?[6-9][0-9]{9}\\b", "[REDACTED_PHONE]")
+          - replace_all_patterns(attributes, "value", "AIza[0-9A-Za-z_\\-]{20,}", "[REDACTED_KEY]")
+    log_statements:
+      - context: log
+        statements:
+          - replace_pattern(body, "[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}", "[REDACTED_EMAIL]")
+          - replace_pattern(body, "\\b[A-Z]{5}[0-9]{4}[A-Z]\\b", "[REDACTED_PAN]")
+          - replace_pattern(body, "(?:\\+?91[\\s\\-]?)?[6-9][0-9]{9}\\b", "[REDACTED_PHONE]")
+          - replace_pattern(body, "AIza[0-9A-Za-z_\\-]{20,}", "[REDACTED_KEY]")
+
+  # Quality-aware tail sampling: keep 100% of errors, silent HTTP 200 failures,
+  # poor RAG retrievals, MCP retry loops, v2 prompt traffic, and slow traces (>1.5s),
+  # while sampling 20% of normal healthy traces.
+  tail_sampling:
+    decision_wait: 5s
+    num_traces: 10000
+    expected_new_traces_per_sec: 100
+    policies:
+      - name: errors
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+      - name: silent-http-200-failures
+        type: string_attribute
+        string_attribute:
+          key: llm.silent_failure
+          values: ["true"]
+      - name: poor-retrieval
+        type: string_attribute
+        string_attribute:
+          key: rag.poor_retrieval
+          values: ["true"]
+      - name: mcp-retries
+        type: string_attribute
+        string_attribute:
+          key: mcp.retry_count
+          values: ["1", "2", "3", "4", "5"]
+      - name: prompt-v2-canary
+        type: string_attribute
+        string_attribute:
+          key: gen_ai.prompt.version
+          values: ["v2"]
+      - name: slow-traces
+        type: latency
+        latency:
+          threshold_ms: 1500
+      - name: baseline-normal
+        type: probabilistic
+        probabilistic:
+          sampling_percentage: 20
+
+  batch:
+    timeout: 5s
+    send_batch_size: 1024
+
+connectors:
+  # Derive accurate RED span metrics from 100% of non-health traces BEFORE tail sampling
+  spanmetrics:
+    histogram:
+      explicit:
+        buckets: [10ms, 50ms, 100ms, 250ms, 500ms, 1s, 1.5s, 3s, 5s]
+    dimensions:
+      - name: gen_ai.prompt.version
+      - name: gen_ai.request.model
+      - name: llm.silent_failure
+    metrics_flush_interval: 15s
+
+exporters:
+  # Scraped by Prometheus at otel-collector:9464/metrics
+  prometheus:
+    endpoint: 0.0.0.0:9464
+    enable_open_metrics: true
+
+  # Traces -> Tempo via OTLP gRPC
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls:
+      insecure: true
+
+  # Logs -> Loki push API
+  loki:
+    endpoint: http://loki:3100/loki/api/v1/push
+
+service:
+  pipelines:
+    # Accurate RED metrics from all non-health traces (unsampled)
+    traces/metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/health, transform/pii_redaction]
+      exporters: [spanmetrics]
+
+    # Sampled + redacted traces -> Tempo
+    traces/tempo:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/health, transform/pii_redaction, tail_sampling, batch]
+      exporters: [otlp/tempo]
+
+    metrics:
+      receivers: [otlp, spanmetrics]
+      processors: [memory_limiter, batch]
+      exporters: [prometheus]
+
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/pii_redaction, batch]
+      exporters: [loki]

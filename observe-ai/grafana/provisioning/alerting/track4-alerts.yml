@@ -1,0 +1,171 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: track4-llm-alerts
+    folder: Track 4 LLM Observability
+    interval: 30s
+    rules:
+      - uid: track4-silent-http-200
+        title: Silent HTTP 200 LLM Failure
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: sum(rate(llm_requests_total{outcome="silent_failure"}[5m])) or vector(0)
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              reducer: last
+              expression: A
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0.01]
+              refId: C
+        noDataState: OK
+        execErrState: Alerting
+        for: 1m
+        annotations:
+          summary: Silent HTTP 200 failures detected in LLM responses
+          description: Empty or refusal responses returned with HTTP 200 exceed threshold (>0.01/s over 5m). Inspect Tempo traces filtered by llm.silent_failure=true.
+        labels:
+          severity: critical
+          track: track4
+
+      - uid: track4-poor-retrieval
+        title: Poor RAG Retrieval Quality
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: sum(rate(rag_retrieval_score_sum[5m])) / sum(rate(rag_retrieval_score_count[5m]))
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              reducer: last
+              expression: A
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: lt
+                    params: [0.45]
+              refId: C
+        noDataState: OK
+        execErrState: OK
+        for: 1m
+        annotations:
+          summary: Average RAG retrieval score dropped below 0.45
+          description: Knowledge-base retrieval quality degraded. Check Tempo traces tagged rag.poor_retrieval=true.
+        labels:
+          severity: warning
+          track: track4
+
+      - uid: track4-mcp-retry-loop
+        title: MCP Tool Retry Loop
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: sum(rate(mcp_tool_retries_total[5m])) or vector(0)
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              reducer: last
+              expression: A
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0.05]
+              refId: C
+        noDataState: OK
+        execErrState: Alerting
+        for: 1m
+        annotations:
+          summary: Elevated MCP tool retries detected
+          description: Outbound /mcp/tools/* HTTP calls are retrying repeatedly (>0.05 retries/s over 5m). Inspect Tempo traces with mcp.retry_count > 0.
+        labels:
+          severity: warning
+          track: track4
+
+      - uid: track4-v2-prompt-regression
+        title: Prompt v2 Latency Regression
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: histogram_quantile(0.95, sum by (le) (rate(llm_request_duration_seconds_bucket{prompt_version="v2"}[5m]))) / clamp_min(histogram_quantile(0.95, sum by (le) (rate(llm_request_duration_seconds_bucket{prompt_version="v1"}[5m]))), 0.01)
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              reducer: last
+              expression: A
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [2.0]
+              refId: C
+        noDataState: OK
+        execErrState: OK
+        for: 1m
+        annotations:
+          summary: Prompt v2 p95 latency is >2x slower than v1
+          description: Potential regression in prompt_version=v2. Compare v1 vs v2 traces and token usage in Grafana.
+        labels:
+          severity: critical
+          track: track4

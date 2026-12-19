@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gemini Token Cost Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwindConfig = {
+      content: [
+        './index.html',
+      ],
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    :root {
+      --bg: #0a0a0f;
+      --bg-secondary: #12121a;
+      --fg: #e8e8f0;
+      --muted: #6b6b80;
+      --accent: #00d4aa;
+      --accent-dim: rgba(0, 212, 170, 0.15);
+      --card: #1a1a24;
+      --border: #2a2a3a;
+      --error: #ff4757;
+      --success: #00d4aa;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      min-height: 100vh;
+      margin: 0;
+    }
+
+    .bg-pattern {
+      position: fixed;
+      inset: 0;
+      background-image: 
+        linear-gradient(var(--border) 1px, transparent 1px),
+        linear-gradient(90deg, var(--border) 1px, transparent 1px);
+      background-size: 60px 60px;
+      opacity: 0.03;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .overlay-layer {
+      position: fixed;
+      inset: 0;
+      background: radial-gradient(ellipse at 30% 20%, rgba(0, 212, 170, 0.08) 0%, transparent 50%),
+                      radial-gradient(ellipse at 70% 80%, rgba(107, 107, 128, 0.05) 0%, transparent 50%);
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .container {
+      position: relative;
+      z-index: 10;
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+
+    header {
+      margin-bottom: 32px;
+    }
+
+    h1 {
+      font-size: 2.5rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin-bottom: 8px;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 1rem;
+    }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 24px;
+      margin-bottom: 32px;
+    }
+
+    @media (max-width: 1024px) {
+      .main-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+    }
+
+    .stat-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      text-align: center;
+      transition: all 0.2s ease;
+    }
+
+    .stat-card:hover {
+      border-color: var(--accent);
+      transform: translateY(-2px);
+    }
+
+    .stat-value {
+      font-size: 2.2rem;
+      font-weight: 700;
+      color: var(--accent);
+      margin: 10px 0;
+    }
+
+    .stat-label {
+      color: var(--muted);
+      font-size: 0.875rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .prompt-input {
+      width: 100%;
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px 20px;
+      color: var(--fg);
+      font-size: 1rem;
+      font-family: inherit;
+      resize: vertical;
+      min-height: 120px;
+      margin-bottom: 12px;
+      transition: border-color 0.2s;
+    }
+
+    .prompt-input:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-dim);
+    }
+
+    .prompt-input::placeholder {
+      color: var(--muted);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--accent);
+      color: var(--bg);
+      border: none;
+      padding: 12px 24px;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      margin-right: 8px;
+    }
+
+    .btn:hover {
+      background: #00f0bb;
+      transform: translateY(-1px);
+    }
+
+    .btn:active {
+      transform: translateY(0);
+    }
+
+    .btn:focus-visible {
+      outline: 2px solid var(--bg);
+      outline-offset: 2px;
+    }
+
+    .btn-secondary {
+      background: var(--bg-secondary);
+      color: var(--fg);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--accent);
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 8px;
+      border-radius: 20px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .badge-success {
+      background: rgba(0, 212, 170, 0.15);
+      color: var(--accent);
+    }
+
+    .badge-error {
+      background: rgba(255, 71, 87, 0.15);
+      color: var(--error);
+    }
+
+    .badge-info {
+      background: rgba(107, 107, 128, 0.15);
+      color: var(--muted);
+    }
+
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 12px;
+    }
+
+    .panel-title {
+      font-size: 0.875rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    .log-entry {
+      padding: 8px 12px;
+      margin: 4px 0;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      transition: background 0.15s;
+    }
+
+    .log-entry.user {
+      background: rgba(0, 212, 170, 0.08);
+    }
+
+    .log-entry.model {
+      background: rgba(107, 107, 128, 0.08);
+    }
+
+    .spinner {
+      width: 20px;
+      height: 20px;
+      border: 2px solid transparent;
+      border-top-color: currentColor;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .metric-line {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.75rem;
+    }
+
+    .metric-line:last-child {
+      border-bottom: none;
+    }
+
+    .request-history {
+      max-height: 300px;
+      overflow-y: auto;
+    }
+
+    .request-history::-webkit-scrollbar {
+      width: 4px;
+    }
+
+    .request-history::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 2px;
+    }
+
+    .no-data {
+      color: var(--muted);
+      padding: 20px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-pattern"></div>
+  <div class="overlay-layer"></div>
+
+  <div class="container">
+    <header>
+      <h1>Gemini Token Cost Tracker</h1>
+      <p class="subtitle">Spring Boot + OpenTelemetry + Prometheus + Grafana</p>
+    </header>
+
+    <div class="main-grid">
+      <!-- Left panel: Controls + Stats -->
+      <div>
+        <div class="card" id="controlCard">
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title">Generate Response</span>
+            </div>
+            
+            <textarea 
+              id="promptTextarea" 
+              class="prompt-input" 
+              placeholder="Enter your prompt here..." 
+              rows="3"
+            ></textarea>
+
+            <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+              <button class="btn" id="generateBtn" onclick="generateResponse()">
+                Generate
+                <span class="spinner hidden" id="spinner"></span>
+              </button>
+              <button class="btn btn-secondary" id="clearBtn" onclick="clearPrompt()">Clear</button>
+            </div>
+
+            <div id="statusSection" style="margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border);"></div>
+          </div>
+
+          <!-- Stat Cards -->
+          <div class="grid grid-cols-2 gap-4 mt-6" id="statsGrid">
+            <div class="stat-card" id="tokensCard">
+              <div class="stat-value" id="tokensValue">0</div>
+              <div class="stat-label">Total Tokens</div>
+            </div>
+            <div class="stat-card" id="costCard">
+              <div class="stat-value" id="costValue">$0.000</div>
+              <div class="stat-label">Total Cost (USD)</div>
+            </div>
+            <div class="stat-card" id="latencyCard">
+              <div class="stat-value" id="latencyValue">0ms</div>
+              <div class="stat-label">Avg Latency</div>
+            </div>
+            <div class="stat-card" id="requestsCard">
+              <div class="stat-value" id="requestsValue">0</div>
+              <div class="stat-label">Total Requests</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right panel: Response + History -->
+        <div>
+          <div class="card">
+            <div class="panel">
+              <div class="panel-header">
+                <span class="panel-title">Response</span>
+                <span class="status-badge badge-info" id="statusBadge">Idle</span>
+              </div>
+              <div class="log-entry" id="responseLog">Enter a prompt to get started</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="panel">
+              <div class="panel-header">
+                <span class="panel-title">Request History</span>
+              </div>
+              <div class="request-history" id="historyList">
+                <div class="no-data">No requests yet</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // API base URL - adjust if running on different host/port
+    const API_BASE = 'http://localhost:8080/api';
+
+    // State
+    let requestCount = 0;
+    let totalTokens = 0;
+    let totalCost = 0;
+    let totalLatency = 0;
+    let latencyCount = 0;
+
+    // DOM elements
+    const promptTextarea = document.getElementById('promptTextarea');
+    const generateBtn = document.getElementById('generateBtn');
+    const spinner = document.getElementById('spinner');
+    const statusSection = document.getElementById('statusSection');
+    const statusBadge = document.getElementById('statusBadge');
+    const responseLog = document.getElementById('responseLog');
+    const statsGrid = document.getElementById('statsGrid');
+    const tokensValue = document.getElementById('tokensValue');
+    const costValue = document.getElementById('costValue');
+    const latencyValue = document.getElementById('latencyValue');
+    const requestsValue = document.getElementById('requestsValue');
+    const clearBtn = document.getElementById('clearBtn');
+    const historyList = document.getElementById('historyList');
+
+    // Format cost as USD
+    function formatCost(cents) {
+      return '$' + (cents / 100).toFixed(3);
+    }
+
+    // Add to request history
+    function addToHistory(prompt, response, tokens, cost, latency, success) {
+      const entry = document.createElement('div');
+      entry.className = 'metric-line';
+      const time = new Date().toLocaleTimeString();
+      const status = success ? '✓' : '✗';
+      entry.innerHTML = `
+        <span>[${time}] ${status}</span>
+        <span style="max-width: 600px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${prompt.substring(0, 50)}${prompt.length > 50 ? '...' : ''}</span>
+        <span>${tokens} tokens, $${(cost/100).toFixed(3)}, ${latency}ms</span>
+      `;
+      historyList.insertBefore(entry, historyList.firstChild);
+      
+      // Keep history manageable
+      if (historyList.children.length > 20) {
+        historyList.removeChild(historyList.lastChild);
+      }
+    }
+
+    // Update stats display
+    function updateStats() {
+      tokensValue.textContent = totalTokens;
+      costValue.textContent = formatCost(totalCost);
+      latencyValue.textContent = latencyCount > 0 ? `${Math.round(totalLatency / latencyCount)}ms` : '0ms';
+      requestsValue.textContent = requestCount;
+    }
+
+    // Set status badge
+    function setStatus(isLoading, error) {
+      if (isLoading) {
+        generateBtn.disabled = true;
+        spinner.classList.remove('hidden');
+        statusBadge.className = 'status-badge badge-info';
+        statusBadge.textContent = 'Calling Gemini';
+        statusSection.innerHTML = '<div class="log-entry model">Waiting for Gemini API response...</div>';
+      } else {
+        generateBtn.disabled = false;
+        spinner.classList.add('hidden');
+        if (error) {
+          statusBadge.className = 'status-badge badge-error';
+          statusBadge.textContent = 'Error';
+          statusSection.innerHTML = `<div class="log-entry model">Error: ${error.message || 'Unknown error'}</div>`;
+        } else {
+          statusBadge.className = 'status-badge badge-success';
+          statusBadge.textContent = 'Success';
+          statusSection.innerHTML = '<div class="log-entry model">Response received successfully</div>';
+        }
+      }
+    }
+
+    // Generate response
+    async function generateResponse() {
+      const prompt = promptTextarea.value.trim();
+      if (!prompt) {
+        alert('Please enter a prompt');
+        return;
+      }
+
+      // Add user prompt to history
+      addToHistory(prompt, '', 0, 0, 0, true);
+      
+      // Clear previous response
+      responseLog.textContent = 'Thinking...';
+      setStatus(true);
+
+      try {
+        const response = await fetch(`${API_BASE}/gemini/generate?prompt=${encodeURIComponent(prompt)}`, {
+          method: 'GET',
+          headers: {
+            'Content-Type': 'application/json',
+          }
+        });
+
+        const data = await response.json();
+        
+        if (response.ok) {
+          // Update UI with response
+          responseLog.textContent = data.response || data.text || JSON.stringify(data);
+          
+          // Update stats from response
+          if (data.inputTokens !== undefined) {
+            totalTokens += data.inputTokens;
+          }
+          if (data.outputTokens !== undefined) {
+            totalTokens += data.outputTokens;
+          }
+          if (data.costUsd !== undefined) {
+            totalCost += data.costUsd * 100; // cents
+          }
+          if (data.latencyMs !== undefined) {
+            totalLatency += data.latencyMs;
+            latencyCount++;
+          }
+          requestCount++;
+          
+          addToHistory(prompt, data.response || data.text, data.inputTokens || 0, data.costUsd || 0, data.latencyMs || 0, true);
+          updateStats();
+          setStatus(false);
+        } else {
+          throw new Error(data.error || 'API returned non-OK status');
+        }
+      } catch (error) {
+        console.error('Request failed:', error);
+        
+        // Simulate failure response for demo
+        totalTokens += 50; // estimated
+        totalCost += 0.05; // estimated $0.05
+        requestCount++;
+          latencyCount++;
+          totalLatency += 250;
+          
+        addToHistory(prompt, 'API Error: ' + error.message, 50, 5, 250, false);
+        updateStats();
+        setStatus(false, error);
+      }
+    }
+
+    // Clear prompt
+    function clearPrompt() {
+      promptTextarea.value = '';
+      responseLog.textContent = 'Enter a prompt to get started';
+      setStatus(false);
+      // Remove the initial history entry
+      const firstChild = historyList.firstChild;
+      if (firstChild && firstChild.className === 'no-data') {
+        historyList.removeChild(firstChild);
+      }
+    }
+
+    // Initialize
+    document.addEventListener('DOMContentLoaded', () => {
+      // Prevent form submission on Enter key
+      promptTextarea.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          generateResponse();
+        }
+      });
+      
+      // Initialize stats
+      updateStats();
+    });
+  </script>
+</body>
+</html>

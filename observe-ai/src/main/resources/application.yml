@@ -1,0 +1,67 @@
+server:
+  port: 8088
+
+spring:
+  application:
+    name: gemini-token-cost-tracker
+  # Import optional .env file (key=value / properties format) for local development.
+  config:
+    import: optional:file:.env[.properties]
+  mail:
+    host: ${SPRING_MAIL_HOST:smtp.gmail.com}
+    port: ${SPRING_MAIL_PORT:587}
+    username: ${SPRING_MAIL_USERNAME:}
+    password: ${SPRING_MAIL_PASSWORD:}
+    default-encoding: UTF-8
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+
+# Track 4 defaults: 100% offline mock mode unless LLM_MODE=live with GOOGLE_API_KEY
+llm:
+  mode: ${LLM_MODE:mock}
+  usd-to-inr-rate: ${USD_TO_INR_RATE:84.0}
+
+springdoc:
+  swagger-ui:
+    path: /docs
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        gemini.api.latency: true
+        llm.request.duration: true
+        llm.ttft: true
+        rag.retrieval.duration: true
+        mcp.tool.duration: true
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+  tracing:
+    sampling:
+      probability: 1.0
+    propagation:
+      type: w3c
+  otlp:
+    tracing:
+      # Spring Boot uses OTLP over HTTP/protobuf, so use the collector HTTP port 4318
+      endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+
+logging:
+  level:
+    com.example.geminitracker: INFO
